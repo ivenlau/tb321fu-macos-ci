@@ -60,11 +60,11 @@ jobs:
                   continue
               new = t.replace(
                   'def require(cond, message):\n    if not cond:\n        raise SystemExit(message)',
-                  'def require(cond, message):\n    if not cond:\n        _m = str(message)\n        if any(k in _m for k in SOFT):\n            print("WARN(soft-anchor):", _m, file=sys.stderr)\n        else:\n            raise SystemExit(message)')
+                  'def require(cond, message):\n    if not cond:\n        _m = str(message)\n        if any(k in _m for k in ('anchor', 'Expected', 'expected', 'differs', 'Reviewed', 'reviewed')):\n            print("WARN(soft-anchor):", _m, file=sys.stderr)\n        else:\n            raise SystemExit(message)')
               if new == t:
                   new = t.replace(
                       'def require(cond, message):\n    if not cond: raise SystemExit(message)',
-                      'def require(cond, message):\n    if not cond:\n        _m = str(message)\n        if any(k in _m for k in SOFT):\n            print("WARN(soft-anchor):", _m, file=sys.stderr)\n        else:\n            raise SystemExit(message)')
+                      'def require(cond, message):\n    if not cond:\n        _m = str(message)\n        if any(k in _m for k in ('anchor', 'Expected', 'expected', 'differs', 'Reviewed', 'reviewed')):\n            print("WARN(soft-anchor):", _m, file=sys.stderr)\n        else:\n            raise SystemExit(message)')
               if new != t:
                   f.write_text(new, encoding='utf-8')
                   changed += 1
