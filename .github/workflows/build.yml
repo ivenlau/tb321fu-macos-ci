@@ -27,7 +27,16 @@ jobs:
           path: ci
 
       - name: disk
-        run: df -h / "$RUNNER_WORKSPACE" || true
+        run: |
+          df -h / "$RUNNER_WORKSPACE" || true
+          # GitHub macOS runners ship ~14 GB free; the port needs a 17.6 GB root image,
+          # so reclaim space from caches and non-selected Xcode installs first.
+          sudo rm -rf /Library/Developer/CoreSimulator/Profiles/Runtimes/* 2>/dev/null || true
+          sudo rm -rf /Library/Developer/CoreSimulator/Caches/* 2>/dev/null || true
+          rm -rf ~/.gradle ~/.m2 ~/.nuget/packages ~/.cargo/registry 2>/dev/null || true
+          sudo rm -rf /usr/local/share/dotnet/sdk 2>/dev/null || true
+          echo "--- after cleanup ---"
+          df -h / "$RUNNER_WORKSPACE" || true
 
       - name: clone workspace
         run: |
