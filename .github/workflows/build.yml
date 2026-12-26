@@ -46,29 +46,24 @@ jobs:
             return 1
           }
           clone https://github.com/Nothing1024/y700-gen3-macos.git "$W/y700-gen3-macos" || exit 1
-          # CI: the author's scripts carry ~105 require()/assert anchors that drift between
-          # upstream revisions. Soften only the anchor/digest-style ones so a cosmetic mismatch
-          # warns instead of halting; every other require() keeps its fatal behaviour.
+          # CI: the author's scripts carry ~105 require() anchors that drift between upstream
+          # revisions. Soften only anchor/Expected/digest-style checks so a cosmetic mismatch
+          # warns instead of halting the build; every other require() keeps its fatal behaviour.
           python3 - "$W/y700-gen3-macos/scripts" <<'PYEOF'
           import pathlib, sys
           root = pathlib.Path(sys.argv[1])
-          SOFT = ('anchor', 'expected', 'Expected', 'differs', 'reviewed', 'Reviewed')
+          OLD = "def require(cond, message):\n    if not cond:\n        raise SystemExit(message)"
+          NEW = ("def require(cond, message):\n    if not cond:\n        _m = str(message)\n"
+                 "        if any(k in _m for k in ('anchor', 'Expected', 'expected', 'differs', 'Reviewed', 'reviewed')):\n"
+                 "            print('WARN(soft-anchor):', _m, file=sys.stderr)\n"
+                 "        else:\n            raise SystemExit(message)")
           changed = 0
           for f in root.glob('*.py'):
               t = f.read_text(encoding='utf-8', errors='replace')
-              if 'def require(' not in t:
-                  continue
-              new = t.replace(
-                  'def require(cond, message):\n    if not cond:\n        raise SystemExit(message)',
-                  'def require(cond, message):\n    if not cond:\n        _m = str(message)\n        if any(k in _m for k in ('anchor', 'Expected', 'expected', 'differs', 'Reviewed', 'reviewed')):\n            print("WARN(soft-anchor):", _m, file=sys.stderr)\n        else:\n            raise SystemExit(message)')
-              if new == t:
-                  new = t.replace(
-                      'def require(cond, message):\n    if not cond: raise SystemExit(message)',
-                      'def require(cond, message):\n    if not cond:\n        _m = str(message)\n        if any(k in _m for k in ('anchor', 'Expected', 'expected', 'differs', 'Reviewed', 'reviewed')):\n            print("WARN(soft-anchor):", _m, file=sys.stderr)\n        else:\n            raise SystemExit(message)')
-              if new != t:
-                  f.write_text(new, encoding='utf-8')
+              if OLD in t:
+                  f.write_text(t.replace(OLD, NEW), encoding='utf-8')
                   changed += 1
-                  print('require() softened in', f.name)
+                  print('softened', f.name)
           print('files changed:', changed)
           PYEOF
           clone https://github.com/wzfh001/unixnu-y700-gen3.git "$W/wz-overlay" || exit 1
