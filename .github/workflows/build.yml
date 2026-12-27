@@ -74,15 +74,15 @@ jobs:
                   changed += 1
                   print('softened', f.name)
           print('files changed:', changed)
-# Patch drift: the device patches were cut against an older QcomIris/QcaBluetooth revision,
-# so relax the fuzz factor (their scripts hard-code --fuzz=0).
-fuzz = 0
-for f in root.glob('*.py'):
-    t = f.read_text(encoding='utf-8', errors='replace')
-    if '--fuzz=0' in t:
-        f.write_text(t.replace('--fuzz=0', '--fuzz=3'), encoding='utf-8')
-        fuzz += 1
-print('fuzz relaxed in', fuzz, 'file(s)')
+          # Patch drift: the device patches were cut against an older QcomIris/QcaBluetooth
+          # revision, so relax the fuzz factor their scripts hard-code to zero.
+          fuzz = 0
+          for f in root.glob('*.py'):
+              t = f.read_text(encoding='utf-8', errors='replace')
+              if '--fuzz=0' in t:
+                  f.write_text(t.replace('--fuzz=0', '--fuzz=3'), encoding='utf-8')
+                  fuzz += 1
+          print('fuzz relaxed in', fuzz, 'file(s)')
           PYEOF
           clone https://github.com/wzfh001/unixnu-y700-gen3.git "$W/wz-overlay" || exit 1
           clone https://github.com/UniXNU/UniXNU.git "$W/refs/UniXNU" || exit 1
