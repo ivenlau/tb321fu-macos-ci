@@ -120,12 +120,13 @@ jobs:
           git clone --quiet https://github.com/UniXNU/QcomIris.git "$IRIS" || exit 1
           ln -sfn "$IRIS" "$W/refs/QcomIris" || true
           PATCHDIR="$W/refs/UniXNU-caihong/patches/iris33"
+          [ -d "$W/y700-gen3-macos/patches/iris33" ] && PATCHDIR="$W/y700-gen3-macos/patches/iris33"
           if [ -d "$PATCHDIR" ]; then
-            for i in $(seq 0 40); do
+            for i in $(seq 0 200); do
               git -C "$IRIS" checkout -q "HEAD~$i" 2>/dev/null || break
               ok=1
               for p in "$PATCHDIR"/*.patch; do
-                patch -p1 --dry-run --batch --forward --fuzz=3 -i "$p" -d "$IRIS" >/dev/null 2>&1 || ok=0
+                patch -p1 --dry-run --batch --fuzz=3 -i "$p" -d "$IRIS" >/dev/null 2>&1 || ok=0
                 [ "$ok" = "1" ] || break
               done
               if [ "$ok" = "1" ]; then
