@@ -115,10 +115,29 @@ jobs:
           clone https://github.com/UniXNU/UniXNU-sheng.git "$W/refs/UniXNU-sheng" || exit 1
           clone https://github.com/UniXNU/Ath12kWifi.git "$W/refs/Ath12kWifi" || exit 1
           clone https://github.com/UniXNU/QcaBluetooth.git "$W/refs/QcaBluetooth" || exit 1
-          # prepare-tb321fu-kernel-deps.py expects QcomIris inside the sheng tree
+          # prepare-tb321fu-kernel-deps.py expects QcomIris inside the sheng tree, and the
+          # caihong iris33 patches were cut against an older QcomIris revision: clone the full
+          # history and walk back until every iris patch applies cleanly.
           mkdir -p "$W/refs/UniXNU-sheng/drivers"
-          clone https://github.com/UniXNU/QcomIris.git "$W/refs/UniXNU-sheng/drivers/QcomIris" || exit 1
-          ln -sfn "$W/refs/UniXNU-sheng/drivers/QcomIris" "$W/refs/QcomIris" || true
+          IRIS="$W/refs/UniXNU-sheng/drivers/QcomIris"
+          rm -rf "$IRIS"
+          git clone --quiet https://github.com/UniXNU/QcomIris.git "$IRIS" || exit 1
+          ln -sfn "$IRIS" "$W/refs/QcomIris" || true
+          PATCHDIR="$W/refs/UniXNU-caihong/patches/iris33"
+          if [ -d "$PATCHDIR" ]; then
+            for i in $(seq 0 40); do
+              git -C "$IRIS" checkout -q "HEAD~$i" 2>/dev/null || break
+              ok=1
+              for p in "$PATCHDIR"/*.patch; do
+                patch -p1 --dry-run --batch --forward --fuzz=3 -i "$p" -d "$IRIS" >/dev/null 2>&1 || ok=0
+                [ "$ok" = "1" ] || break
+              done
+              if [ "$ok" = "1" ]; then
+                echo "QcomIris pinned to HEAD~$i ($(git -C "$IRIS" rev-parse --short HEAD))"
+                break
+              fi
+            done
+          fi
           clone https://github.com/UniXNU/NativeMetal.git "$W/refs/NativeMetal" || exit 1
           clone https://github.com/VeloXNU/UniXNU-qvanise.git "$W/refs/UniXNU-qvanise" || exit 1
           clone https://github.com/breezeczz/UniXNU-caihong.git "$W/refs/UniXNU-caihong" || exit 1
