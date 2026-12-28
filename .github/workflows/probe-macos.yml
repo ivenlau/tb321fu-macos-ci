@@ -1,0 +1,31 @@
+name: probe-macos
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-26, macos-15, macos-14]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: os and toolchain
+        run: |
+          echo "=== runner: ${{ matrix.os }} / ${{ runner.arch }} ==="
+          sw_vers || true
+          uname -a || true
+          echo "--- xcodebuild ---"
+          xcodebuild -version || true
+          echo "--- xcode-select ---"
+          xcode-select -p || true
+          echo "--- installed Xcodes ---"
+          ls -1 /Applications | grep -i xcode || true
+          echo "--- SDKs ---"
+          xcodebuild -showsdks 2>/dev/null || true
+          echo "--- iPhoneOS sdk dirs ---"
+          ls -1 /Applications/Xcode*.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs 2>/dev/null || true
+          echo "--- disk ---"
+          df -h / | tail -1
