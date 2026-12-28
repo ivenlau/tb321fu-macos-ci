@@ -1,9 +1,17 @@
-# Cirrus CI — second build lane for the Nothing1024/y700-gen3-macos port (TB321FU)
-# macOS runner images: ghcr.io/cirruslabs/macos-runner:{tahoe,sequoia,sonoma}
+# Cirrus CI build lane for the TB321FU (Lenovo Legion Y700 Gen 3) macOS 27.3 port.
+#
+# Target tablet: 12 GB + 256 GB (SM8650P_12+256_01), serial HA2C379Y.
+# Runner image: macOS "Golden Gate" 27.3 (build 26C62) with Xcode 27.3 preinstalled,
+# which is the SDK both the XNU arm64e kernel and the userspace bundle are built against.
+#
+# The Apple IPSW is NOT downloaded wholesale. `scripts/unixnu/ipsw.py` in UniXNU reads
+# the restore zip with HTTP range requests and pulls only the members it needs; the URL
+# comes from profiles/os/macos-27.3-26C5035r/profile.toml [ipsw].url, i.e. Apple's public
+# CDN (updates.cdn-apple.com, ~27.2 GB, HTTP 206 range support verified).
 task:
-  name: build-macos27
+  name: build-tb321fu-macos27-12g256g
   macos_instance:
-    image: ghcr.io/cirruslabs/macos-runner:tahoe
+    image: ghcr.io/cirruslabs/macos-golden-gate-xcode:27.3
   timeout_in: 300m
   env:
     W: $CIRRUS_WORKING_DIR/ws
@@ -13,12 +21,20 @@ task:
     UNIXNU_XNU_TARGET: "macosx"
     UNIXNU_XNU_ARCH: "arm64e"
     UNIXNU_DEVICE: $CIRRUS_WORKING_DIR/ws/y700-gen3-macos
-    TAG: wave6_cirrus
+    TAG: wave6_12g256g
     TB321FU_DATA_GIB: "13"
+    # sda17 geometry for THIS tablet (live GPT read over firehose/EDL):
+    #   alternate_lba   = 60884991   last_usable_lba = 60884986
+    #   userdata        = 3613096 .. 60884986  (57271891 x 4 KiB)
+    #   32 GiB carve    = 52496128 .. 60884986  (8388859 blocks, 1 MiB aligned)
+    TB321FU_USERDATA_4K_SECTORS: "57271891"
   info_script: |
+    set -x
     sw_vers
     xcodebuild -version || true
     xcrun --sdk iphoneos --show-sdk-path || true
+    xcrun --sdk iphoneos --show-sdk-version || true
+    uname -m
     df -h /
   install_script: |
     set -euo pipefail
@@ -79,7 +95,7 @@ task:
       OUT="$REPO/artifacts_out"
       mkdir -p "$OUT"
       cp -a "$W"/out_images/. "$OUT"/ 2>/dev/null
-      cp -a "$W"/build_cirrus.log "$OUT"/ 2>/dev/null
+      cp -a "$W/build_cirrus.log" "$OUT"/ 2>/dev/null
       mkdir -p "$OUT/logs" && cp -a "$W"/port_build/logs/. "$OUT/logs"/ 2>/dev/null
       ls -lR "$OUT" | head -40
   artifacts:
