@@ -1,0 +1,42 @@
+name: fetch-apple-asset
+
+# Downloads an Apple CDN asset from a runner (no regional quota) and exposes it
+# as a workflow artifact, so a throttled client can fetch it from GitHub instead.
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Apple asset URL"
+        required: false
+        default: "http://oscdn.apple.com/content/downloads/31/41/140-93589/gufwvz5h0uj267sosxllk2a5nlquc8wcf7/RecoveryImage/BaseSystem.dmg"
+      name:
+        description: "artifact name"
+        required: false
+        default: "basesystem"
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: download
+        run: |
+          set -euxo pipefail
+          URL="${{ github.event.inputs.url }}"
+          echo "url: $URL"
+          curl -fL --retry 8 --retry-delay 3 --retry-all-errors \
+               --connect-timeout 30 --max-time 3000 \
+               -o asset.bin "$URL"
+          ls -l asset.bin
+          sha256sum asset.bin | tee asset.sha256
+          file asset.bin || true
+
+      - name: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ github.event.inputs.name }}
+          path: |
+            asset.bin
+            asset.sha256
+          compression-level: 0
+          retention-days: 2
