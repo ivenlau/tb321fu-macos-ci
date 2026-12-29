@@ -20,7 +20,7 @@ jobs:
       UNIXNU_IPSW_BUILD: "26C5035r"
       UNIXNU_XNU_TARGET: "macosx"
       UNIXNU_XNU_ARCH: "arm64e"
-      UNIXNU_PIN: "4a9aab78c1f42c1819ad8e994da7743e4ad1e14a"
+      UNIXNU_PIN: "7b1237932be1c66c85b39ddb702e1473deb1cc3b"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -116,14 +116,10 @@ jobs:
                   t = t.replace(marker, inject + marker, 1)
                   heal.write_text(t, encoding='utf-8')
                   print('AV1 struct self-heal attached')
-              bad = 'raise SystemExit(f"missing staged Ath12kWifi objects in {ATH12K_OBJ_DIR}")'
-              good = 'print("WARN(soft-ath12k): missing staged Ath12kWifi objects in", ATH12K_OBJ_DIR)'
-              t = heal.read_text(encoding='utf-8', errors='replace')
-              if bad in t:
-                  heal.write_text(t.replace(bad, good), encoding='utf-8')
-                  print('ath12k missing-objects check softened')
-              else:
-                  print('ath12k check already softened or absent')
+              # NOTE: the "missing staged Ath12kWifi objects" gate in
+              # build-tb321fu-macos27.py is intentionally left fatal -- missing
+              # Wi-Fi objects means a broken image. The real fix is pinning
+              # upstreams (see apply_ci_patches.py) so the objects do build.
           PYEOF
           # CI: the author's scripts carry ~105 require() anchors that drift between upstream
           # revisions. Soften only anchor/Expected/digest-style checks so a cosmetic mismatch
@@ -133,7 +129,8 @@ jobs:
           git -C "$W/refs/UniXNU" fetch --depth 1 origin "$UNIXNU_PIN" 2>/dev/null || true
           git -C "$W/refs/UniXNU" checkout -q "$UNIXNU_PIN" 2>/dev/null || git -C "$W/refs/UniXNU" checkout -q main
           echo "UniXNU HEAD: $(git -C "$W/refs/UniXNU" rev-parse HEAD)"
-          git -C "$W/refs/UniXNU" submodule update --init --depth 1 -- drivers/DarwinBoot 2>/dev/null || true
+          # drivers/DarwinBoot + kits/VerifiedRoot submodules are initialized at
+          # their upstream-pins.toml commits by apply_ci_patches.py (sync tool).
           sed -i.bak 's/"ios_version" = "27.0"/"ios_version" = "27.3"/' "$W/refs/UniXNU/profiles/os/macos-27.3-26C5035r/profile.toml" || true
           grep -m1 ios_version "$W/refs/UniXNU/profiles/os/macos-27.3-26C5035r/profile.toml" || true
           clone https://github.com/UniXNU/ShengUfs.git "$W/refs/ShengUfs" || exit 1
@@ -141,30 +138,6 @@ jobs:
           clone https://github.com/UniXNU/UniXNU-sheng.git "$W/refs/UniXNU-sheng" || exit 1
           clone https://github.com/UniXNU/Ath12kWifi.git "$W/refs/Ath12kWifi" || exit 1
           clone https://github.com/UniXNU/QcaBluetooth.git "$W/refs/QcaBluetooth" || exit 1
-          # prepare-tb321fu-kernel-deps.py expects QcomIris inside the sheng tree, and the
-          # caihong iris33 patches were cut against an older QcomIris revision: clone the full
-          # history and walk back until every iris patch applies cleanly.
-          mkdir -p "$W/refs/UniXNU-sheng/drivers"
-          IRIS="$W/refs/UniXNU-sheng/drivers/QcomIris"
-          rm -rf "$IRIS"
-          git clone --quiet https://github.com/UniXNU/QcomIris.git "$IRIS" || exit 1
-          ln -sfn "$IRIS" "$W/refs/QcomIris" || true
-          PATCHDIR="$W/refs/UniXNU-caihong/patches/iris33"
-          [ -d "$W/y700-gen3-macos/patches/iris33" ] && PATCHDIR="$W/y700-gen3-macos/patches/iris33"
-          if [ -d "$PATCHDIR" ]; then
-            for i in $(seq 0 200); do
-              git -C "$IRIS" checkout -q "HEAD~$i" 2>/dev/null || break
-              ok=1
-              for p in "$PATCHDIR"/*.patch; do
-                patch -p1 --dry-run --batch --fuzz=3 -i "$p" -d "$IRIS" >/dev/null 2>&1 || ok=0
-                [ "$ok" = "1" ] || break
-              done
-              if [ "$ok" = "1" ]; then
-                echo "QcomIris pinned to HEAD~$i ($(git -C "$IRIS" rev-parse --short HEAD))"
-                break
-              fi
-            done
-          fi
           clone https://github.com/UniXNU/NativeMetal.git "$W/refs/NativeMetal" || exit 1
           clone https://github.com/VeloXNU/UniXNU-qvanise.git "$W/refs/UniXNU-qvanise" || exit 1
           clone https://github.com/breezeczz/UniXNU-caihong.git "$W/refs/UniXNU-caihong" || exit 1
@@ -204,6 +177,52 @@ jobs:
 
       - name: apply ci patches
         run: python3 "$GITHUB_WORKSPACE/ci/apply_ci_patches.py" "$W"
+
+      - name: qcomiris staging source (vendored-first walk-back)
+        run: |
+          set -euo pipefail
+          # Must run AFTER apply_ci_patches.py: sync-tb321fu-deps.py checks out
+          # the pinned UniXNU-sheng with a pristine drivers/QcomIris tree, and
+          # this step is what may replace it.
+          IRIS="$W/refs/UniXNU-sheng/drivers/QcomIris"
+          PATCHDIR="$W/refs/UniXNU-caihong/patches/iris33"
+          [ -d "$W/y700-gen3-macos/patches/iris33" ] && PATCHDIR="$W/y700-gen3-macos/patches/iris33"
+          # prepare-tb321fu-kernel-deps.py stages QcomIris from inside the sheng
+          # tree and applies the iris33 patches to a copy. The pinned UniXNU-sheng
+          # vendors the wave-6-verified QcomIris revision -- keep it when every
+          # iris patch applies to it; otherwise fall back to the previous
+          # behaviour: replace it with an upstream QcomIris revision where all
+          # iris patches apply (walk back from HEAD).
+          ok=0
+          if [ -d "$IRIS" ] && [ -d "$PATCHDIR" ]; then
+            ok=1
+            for p in "$PATCHDIR"/*.patch; do
+              patch -p1 --dry-run --batch --fuzz=3 -i "$p" -d "$IRIS" >/dev/null 2>&1 || ok=0
+              [ "$ok" = "1" ] || break
+            done
+          fi
+          if [ "$ok" = "1" ]; then
+            echo "QcomIris: keeping vendored sheng revision ($(git -C "$W/refs/UniXNU-sheng" rev-parse --short HEAD))"
+          else
+            mkdir -p "$W/refs/UniXNU-sheng/drivers"
+            rm -rf "$IRIS"
+            git clone --quiet https://github.com/UniXNU/QcomIris.git "$IRIS" || exit 1
+            if [ -d "$PATCHDIR" ]; then
+              for i in $(seq 0 200); do
+                git -C "$IRIS" checkout -q "HEAD~$i" 2>/dev/null || break
+                ok2=1
+                for p in "$PATCHDIR"/*.patch; do
+                  patch -p1 --dry-run --batch --fuzz=3 -i "$p" -d "$IRIS" >/dev/null 2>&1 || ok2=0
+                  [ "$ok2" = "1" ] || break
+                done
+                if [ "$ok2" = "1" ]; then
+                  echo "QcomIris pinned to HEAD~$i ($(git -C "$IRIS" rev-parse --short HEAD))"
+                  break
+                fi
+              done
+            fi
+          fi
+          ln -sfn "$IRIS" "$W/refs/QcomIris" || true
 
       - name: build
         run: |

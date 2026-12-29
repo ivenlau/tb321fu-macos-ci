@@ -3,6 +3,13 @@
 
 Applied to the freshly cloned device repo before build_all.sh runs.
 
+Also pins every upstream checkout to the device repo's validated
+`upstream-pins.toml` commits (via its `scripts/sync-tb321fu-deps.py`), so CI
+stops building against floating default-branch HEADs whose drift breaks the
+board scripts' source anchors (e.g. Ath12kWifi grew its own
+`nw_wifi_teardown_pending`, colliding with the board script's injected copy
+and killing the build with a C redefinition error).
+
 Geometry source of truth: a live GPT read from THIS tablet over firehose/EDL
 (`fh_loader --sendxml` of a 6-sector read at LUN0 LBA 0), not the 512 GB defaults
 and not the userdata-size shorthand:
@@ -27,10 +34,80 @@ ARM encoding of the new first LBA, for the gate1 instruction assertions:
 """
 import os
 import re
+import shutil
+import subprocess
 import sys
 
 W = sys.argv[1] if len(sys.argv) > 1 else os.getcwd()
 DEV = os.path.join(W, "y700-gen3-macos")
+
+
+# ------------------------------------------------------------- pin upstreams
+def _git_head(path):
+    try:
+        return subprocess.check_output(
+            ["git", "-C", path, "rev-parse", "HEAD"], text=True,
+            stderr=subprocess.DEVNULL).strip()
+    except Exception:
+        return None
+
+
+def _checkout(dest, commit):
+    if _git_head(dest) == commit:
+        return True
+    if subprocess.run(["git", "-C", dest, "cat-file", "-e", f"{commit}^{{commit}}"],
+                      capture_output=True).returncode != 0:
+        subprocess.run(["git", "-C", dest, "fetch", "origin", commit], check=False)
+        subprocess.run(["git", "-C", dest, "fetch", "--all", "--tags"], check=False)
+    return subprocess.run(["git", "-C", dest, "checkout", "-q", commit]).returncode == 0
+
+
+print("== pin upstreams (upstream-pins.toml)")
+pins_file = os.path.join(DEV, "upstream-pins.toml")
+sync_tool = os.path.join(DEV, "scripts", "sync-tb321fu-deps.py")
+if not (os.path.isfile(pins_file) and os.path.isfile(sync_tool)):
+    raise SystemExit(f"device repo lacks upstream-pins.toml / sync-tb321fu-deps.py under {DEV}")
+
+# optional_in_check entries (metal2adreno, mesa) are skipped by `--sync` but
+# `--check` still wants them at their pin when present on disk; pin them first.
+pins_text = open(pins_file, encoding="utf-8").read()
+for chunk in pins_text.split("[[repo]]")[1:]:
+    if "optional_in_check" not in chunk:
+        continue
+    m_path = re.search(r'^path = "([^"]+)"', chunk, re.M)
+    m_commit = re.search(r'^commit = "([0-9a-f]{40})"', chunk, re.M)
+    if not (m_path and m_commit):
+        continue
+    dest = os.path.join(W, m_path.group(1))
+    if not os.path.isdir(dest):
+        continue
+    head = _git_head(dest)
+    if head == m_commit.group(1):
+        print(f"  {m_path.group(1)}: already at pin")
+    elif _checkout(dest, m_commit.group(1)):
+        print(f"  {m_path.group(1)}: {(head or '?')[:12]} -> {m_commit.group(1)[:12]}")
+    else:
+        print(f"  WARN: could not pin {m_path.group(1)} to {m_commit.group(1)[:12]}")
+
+# sync-tb321fu-deps.py parses TOML with tomllib (Python >= 3.11); the Xcode
+# CLT python3 may be older, so fall back to a newer interpreter on PATH.
+py = sys.executable
+if sys.version_info < (3, 11):
+    py = None
+    for cand in ("python3.13", "python3.12", "python3.11"):
+        exe = shutil.which(cand)
+        if not exe:
+            continue
+        v = subprocess.run([exe, "-c", "import sys; print(sys.version_info >= (3, 11))"],
+                           capture_output=True, text=True)
+        if v.stdout.strip() == "True":
+            py = exe
+            break
+    if py is None:
+        raise SystemExit("sync-tb321fu-deps.py needs Python >= 3.11 (tomllib); none found in PATH")
+res = subprocess.run([py, sync_tool, "--sync", "--workspace", W])
+if res.returncode != 0:
+    raise SystemExit("sync-tb321fu-deps.py --sync failed; the upstream-pins.toml set is mandatory")
 
 # ---------------------------------------------------------------- vendor blobs
 # name -> (sha256, bytes) measured on a ZUXOS 1.1.10.138 12+256 TB321FU.
@@ -140,5 +217,23 @@ for name in ("check-tb321fu-macos27-gate1.py", "check-tb321fu-prereqs.py",
         # so the numeric replacement above is not enough on its own.
         pairs.extend(ARM_PAIRS)
     patch(p, pairs)
+
+print("== build-tb321fu-ath12k.py (idempotent nw_wifi_teardown_pending injection)")
+p = os.path.join(DEV, "scripts", "build-tb321fu-ath12k.py")
+OLD_APPEND = "    board_mainline.write_text(mainline_src.replace(old_join, new_join, 1) + teardown_fn)"
+NEW_APPEND = (
+    "    _mainline_out = mainline_src.replace(old_join, new_join, 1)\n"
+    "    if \"int nw_wifi_teardown_pending(void)\" not in _mainline_out:\n"
+    "        _mainline_out += teardown_fn\n"
+    "    board_mainline.write_text(_mainline_out)"
+)
+src = open(p, encoding="utf-8", errors="replace").read()
+if "_mainline_out = mainline_src.replace" in src:
+    print("  already patched")
+elif OLD_APPEND in src:
+    open(p, "w", encoding="utf-8", newline="\n").write(src.replace(OLD_APPEND, NEW_APPEND, 1))
+    print("  patched: append nw_wifi_teardown_pending only when upstream lacks it")
+else:
+    raise SystemExit(f"ath12k teardown injection anchor not found in {p}")
 
 print("== done")

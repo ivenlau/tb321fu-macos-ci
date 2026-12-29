@@ -59,9 +59,10 @@ task:
     clone https://github.com/Nothing1024/y700-gen3-macos.git "$W/y700-gen3-macos"
     clone https://github.com/wzfh001/unixnu-y700-gen3.git "$W/wz-overlay"
     clone https://github.com/UniXNU/UniXNU.git "$W/refs/UniXNU"
-    git -C "$W/refs/UniXNU" fetch --depth 1 origin 4a9aab78c1f42c1819ad8e994da7743e4ad1e14a || true
-    git -C "$W/refs/UniXNU" checkout -q 4a9aab78c1f42c1819ad8e994da7743e4ad1e14a 2>/dev/null || git -C "$W/refs/UniXNU" checkout -q main
-    git -C "$W/refs/UniXNU" submodule update --init --depth 1 -- drivers/DarwinBoot || true
+    git -C "$W/refs/UniXNU" fetch --depth 1 origin 7b1237932be1c66c85b39ddb702e1473deb1cc3b || true
+    git -C "$W/refs/UniXNU" checkout -q 7b1237932be1c66c85b39ddb702e1473deb1cc3b 2>/dev/null || git -C "$W/refs/UniXNU" checkout -q main
+    # drivers/DarwinBoot + kits/VerifiedRoot submodules are initialized at
+    # their upstream-pins.toml commits by apply_ci_patches.py (sync tool).
     if ! clone https://github.com/loolooc/UniXNU-sm8650-common.git "$W/refs/UniXNU-sm8650-common"; then
       echo "soc clone failed; falling back to the cached tree"
       tmp=$(mktemp -d); tar -xzf "$REPO/sm8650.tar.gz" -C "$tmp"
