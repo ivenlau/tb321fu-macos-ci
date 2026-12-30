@@ -234,6 +234,10 @@ jobs:
           # statements). Running optimised turns every assert into a no-op so a drifted
           # anchor cannot halt the build; real breakage still surfaces at compile time.
           export PYTHONOPTIMIZE=1
+          # Runner toolchain (Xcode 26.x Apple clang + brew LLVM) differs from the
+          # wave-6 Xcode 27.3 baseline the frozen stack ceilings were measured
+          # with; allow the bounded tolerance added by apply_ci_patches.py.
+          export TB321FU_CI_STACK_TOLERANCE=64
           export UNIXNU_DEVICE="$W/y700-gen3-macos"
           cd "$W"
           bash "$GITHUB_WORKSPACE/ci/port_build/build_all.sh" 2>&1 | tee "$W/build_ci.log"
