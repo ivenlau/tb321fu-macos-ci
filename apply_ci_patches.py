@@ -109,6 +109,41 @@ res = subprocess.run([py, sync_tool, "--sync", "--workspace", W])
 if res.returncode != 0:
     raise SystemExit("sync-tb321fu-deps.py --sync failed; the upstream-pins.toml set is mandatory")
 
+print("== stage Ath12kWifi-work (fetch-sources.py locked-SHA fallback)")
+# build-tb321fu-ath12k.py clones .cache/Ath12kWifi-work from refs/Ath12kWifi and
+# runs its tools/fetch-sources.py, which clones deps at a branch ref and only
+# VERIFIES HEAD against tools/source-lock.json. When a tracked tip moves (freebsd
+# main), a fresh clone fails with "expected <lock>, found <tip>". Upstream's
+# newer fetch-sources.py fetches the exact locked SHA in that case; the pinned
+# one does not. Pre-create the work tree here so the builder reuses it, and give
+# its fetch-sources.py the same locked-SHA fallback.
+module = os.path.join(DEV, ".cache", "Ath12kWifi-work")
+if not os.path.isdir(os.path.join(module, ".git")):
+    os.makedirs(os.path.dirname(module), exist_ok=True)
+    if subprocess.run(["git", "clone", os.path.join(W, "refs", "Ath12kWifi"), module]).returncode != 0:
+        raise SystemExit(f"could not pre-clone refs/Ath12kWifi into {module}")
+fsp = os.path.join(module, "tools", "fetch-sources.py")
+OLD_RESOLVE = '''    revision = git(directory, "rev-parse", "HEAD")
+    if revision != source["commit"]:
+        raise SystemExit(f"{name}: expected {source['commit']}, found {revision}; preserve the existing checkout and select the locked source")'''
+NEW_RESOLVE = '''    revision = git(directory, "rev-parse", "HEAD")
+    if revision != source["commit"] and not check_only:
+        # Branch tip may have moved past the locked commit (e.g. freebsd main);
+        # fetch the exact SHA like upstream's newer fetch-sources.py does.
+        subprocess.run(["git", "-C", str(directory), "fetch", "--depth", "1", "origin", source["commit"]], check=True)
+        subprocess.run(["git", "-C", str(directory), "checkout", "--detach", source["commit"]], check=True)
+        revision = git(directory, "rev-parse", "HEAD")
+    if revision != source["commit"]:
+        raise SystemExit(f"{name}: expected {source['commit']}, found {revision}; preserve the existing checkout and select the locked source")'''
+src = open(fsp, encoding="utf-8", errors="replace").read()
+if '"checkout", "--detach"' in src:
+    print("  fetch-sources.py already has the locked-SHA fallback")
+elif OLD_RESOLVE in src:
+    open(fsp, "w", encoding="utf-8", newline="\n").write(src.replace(OLD_RESOLVE, NEW_RESOLVE, 1))
+    print("  patched: fetch-sources.py fetches the locked SHA when a branch tip moved")
+else:
+    raise SystemExit(f"fetch-sources.py resolve() anchor not found in {fsp}")
+
 # ---------------------------------------------------------------- vendor blobs
 # name -> (sha256, bytes) measured on a ZUXOS 1.1.10.138 12+256 TB321FU.
 ACTUAL = {
